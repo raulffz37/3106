@@ -3,7 +3,7 @@ name: Build unsigned IPA
 on:
   workflow_dispatch:
   push:
-    branches: [3106, main, nilo-replay, nilo-conexao-fixa]
+    branches: [3106, main, nilo-replay, nilo-conexao-fixa, nilo-macos-alternativa]
   pull_request:
     branches: [3106, main]
 
@@ -30,7 +30,7 @@ jobs:
         run: ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug
 
   build:
-    runs-on: xcode-27
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
