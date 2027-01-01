@@ -30,12 +30,18 @@ jobs:
         run: ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug
 
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install ripgrep for project checks
-        run: command -v rg >/dev/null || brew install ripgrep
+      - name: Install verified ripgrep for project checks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/rg.tar.gz" https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-x86_64-apple-darwin.tar.gz
+          echo "64811cb24e77cac3057d6c40b63ac9becf9082eedd54ca411b475b755d334882  $RUNNER_TEMP/rg.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/rg"
+          tar -xzf "$RUNNER_TEMP/rg.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/rg"
+          "$RUNNER_TEMP/rg/rg" --version
+          echo "$RUNNER_TEMP/rg" >> "$GITHUB_PATH"
 
       - name: Show Xcode and scheme
         run: |
