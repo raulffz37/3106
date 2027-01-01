@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import CryptoKit
+import Darwin
 
 // The receiver is the Nilo app on the user's local network. It accepts one
 // replay file at a time and marks the pair ready only after both are received.
@@ -27,12 +28,12 @@ struct NiloReplayTransferView: View {
                     }
                 }
                 Section("Conexão com o Android") {
-                    Text(endpoint == nil ? "Nilo ainda não conectado." : "QR do Nilo conectado.")
+                    Text(endpoint == nil ? "Nilo ainda não pareado." : "QR salvo. A conexão será verificada no envio.")
                     Button(endpoint == nil ? "Ler QR do Nilo" : "Ler outro QR") {
                         showingScanner = true
                     }
                     .disabled(sending)
-                    Text("No Android, ative o recebimento no Nilo e mostre o QR. Os dois celulares precisam estar na mesma rede Wi-Fi.")
+                    Text("No Android, ative o recebimento e leia o QR uma vez. Os dois celulares precisam estar na mesma rede Wi-Fi.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Text("A conexão local não é criptografada. Use uma rede de confiança.")
@@ -104,10 +105,12 @@ struct NiloReplayTransferView: View {
         message = "Enviando os arquivos para o Android…"
         Task {
             do {
-                let result = try await NiloReplaySender.send(files, to: endpoint)
+                let resolved = await endpoint.resolvingReceiver()
+                if let updated = resolved.persistentValue { pairedReceiver = updated }
+                let result = try await NiloReplaySender.send(files, to: resolved)
                 message = result
             } catch is URLError {
-                message = "Não consegui conectar ao Nilo. Confira o Wi-Fi, ative o recebimento e leia o QR novamente."
+                message = "Não consegui encontrar o Nilo. Confira se os dois celulares estão na mesma rede e se o recebimento está ativo."
             } catch {
                 message = error.localizedDescription
             }
@@ -153,9 +156,28 @@ private struct NiloReplayEndpoint {
     let uploadURL: URL
     let statusBaseURL: URL
     let code: String
+    let deviceID: String?
+    let host: String
+    let port: Int
 
     init?(qrValue: String) {
         let value = qrValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = value.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 5 && parts[0] == "nilo-v2" {
+            guard parts[1].range(of: "^[a-f0-9]{16}$", options: .regularExpression) != nil,
+                  parts[2].range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
+                  Self.isPrivateIPv4(parts[3]), let p = Int(parts[4]), (1...65535).contains(p),
+                  String(p) == parts[4],
+                  let upload = URL(string: "http://\(parts[3]):\(p)/compartilhar/\(parts[2])"),
+                  let status = URL(string: "http://\(parts[3]):\(p)/") else { return nil }
+            self.uploadURL = upload
+            self.statusBaseURL = status
+            self.code = parts[2]
+            self.deviceID = parts[1]
+            self.host = parts[3]
+            self.port = p
+            return
+        }
         guard let c = URLComponents(string: value), c.scheme?.lowercased() == "http",
               c.user == nil, c.password == nil, c.query == nil, c.fragment == nil,
               let host = c.host, let port = c.port, (1...65535).contains(port),
@@ -167,9 +189,25 @@ private struct NiloReplayEndpoint {
         self.uploadURL = uploadURL
         self.statusBaseURL = statusBaseURL
         self.code = String(c.path.suffix(8))
+        self.deviceID = nil
+        self.host = host
+        self.port = port
     }
 
-    private static func isPrivateIPv4(_ host: String) -> Bool {
+    var persistentValue: String? {
+        guard let deviceID else { return nil }
+        return "nilo-v2|\(deviceID)|\(code)|\(host)|\(port)"
+    }
+
+    func resolvingReceiver() async -> NiloReplayEndpoint {
+        guard let deviceID,
+              let address = try? await NiloNetworkDiscovery.find(serviceName: "Nilo-" + deviceID),
+              let result = NiloReplayEndpoint(qrValue: "nilo-v2|\(deviceID)|\(code)|\(address.host)|\(address.port)")
+        else { return self }
+        return result
+    }
+
+    fileprivate static func isPrivateIPv4(_ host: String) -> Bool {
         let parts = host.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 4 else { return false }
         var octets: [Int] = []
@@ -182,6 +220,69 @@ private struct NiloReplayEndpoint {
         return octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1]))
             || (octets[0] == 192 && octets[1] == 168)
             || (octets[0] == 169 && octets[1] == 254)
+    }
+}
+
+// Bonjour locates the same Android again when its Wi-Fi address or port changes.
+private final class NiloNetworkDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+    private let expectedName: String
+    private let browser = NetServiceBrowser()
+    private var service: NetService?
+    private var timeout: DispatchWorkItem?
+    private var continuation: CheckedContinuation<(host: String, port: Int), Error>?
+
+    private init(name: String, continuation: CheckedContinuation<(host: String, port: Int), Error>) {
+        self.expectedName = name
+        self.continuation = continuation
+    }
+    static func find(serviceName: String) async throws -> (host: String, port: Int) {
+        try await withCheckedThrowingContinuation { continuation in
+            let discovery = NiloNetworkDiscovery(name: serviceName, continuation: continuation)
+            DispatchQueue.main.async { discovery.start() }
+        }
+    }
+    private func start() {
+        browser.delegate = self
+        let timeout = DispatchWorkItem { [self] in
+            finish(.failure(NiloReplayError(text: "Nilo não encontrado na rede.")))
+        }
+        self.timeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: timeout)
+        browser.searchForServices(ofType: "_nilo-replay._tcp.", inDomain: "local.")
+    }
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        guard service.name == expectedName, self.service == nil else { return }
+        self.service = service
+        service.delegate = self
+        service.resolve(withTimeout: 5)
+    }
+    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
+        finish(.failure(NiloReplayError(text: "Não consegui procurar o Nilo na rede.")))
+    }
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        guard (1...65535).contains(sender.port), let addresses = sender.addresses else { return }
+        for data in addresses {
+            guard data.count >= MemoryLayout<sockaddr_in>.size else { continue }
+            var address = sockaddr_in()
+            _ = withUnsafeMutableBytes(of: &address) { target in data.copyBytes(to: target) }
+            guard Int32(address.sin_family) == AF_INET else { continue }
+            var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            guard inet_ntop(AF_INET, &address.sin_addr, &buffer, socklen_t(buffer.count)) != nil else { continue }
+            let host = String(cString: buffer)
+            if NiloReplayEndpoint.isPrivateIPv4(host) {
+                finish(.success((host: host, port: sender.port)))
+                return
+            }
+        }
+    }
+    private func finish(_ result: Result<(host: String, port: Int), Error>) {
+        guard let continuation else { return }
+        self.continuation = nil
+        timeout?.cancel()
+        timeout = nil
+        service?.stop()
+        browser.stop()
+        continuation.resume(with: result)
     }
 }
 
