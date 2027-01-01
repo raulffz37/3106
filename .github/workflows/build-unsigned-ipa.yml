@@ -3,18 +3,21 @@ name: Build unsigned IPA
 on:
   workflow_dispatch:
   push:
-    branches: [3106, main]
+    branches: [3106, main, nilo-replay]
   pull_request:
     branches: [3106, main]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install ripgrep for project checks
+        run: command -v rg >/dev/null || brew install ripgrep
 
       - name: Show Xcode and scheme
         run: |
@@ -53,7 +56,7 @@ jobs:
         run: |
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/3106.app"
           SENTINEL=$(grep -rhoE '"[A-Za-z0-9_./=-]{16,}"' ThreeOneOSSix --include='*.swift' \
-            | head -1 | tr -d '"')
+            | awk 'NR == 1 { print }' | tr -d '"')
           if [[ -z "$SENTINEL" ]]; then
             echo "FAIL: no >=16 byte source sentinel found" >&2
             exit 1

@@ -67,6 +67,13 @@
 	<string>16.0</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>3106 needs access to documents.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Leia o QR do Nilo para conectar ao seu Android.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>3106 uses the local network to transfer files to and from this device over Wi-Fi.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

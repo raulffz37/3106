@@ -57,6 +57,7 @@ struct FileBrowserView: View {
     @State private var grantBannerDismissed = false
     @State private var deleteTargets: [FileEntry] = []
     @State private var viewerRequest: FileViewerRequest?
+    @State private var showingNiloTransfer = false
     @ObservedObject private var favoritesStore = FileFavoritesStore.shared
     @AppStorage(FileBrowserSortOrder.storageKey)
     private var sortOrderRaw = FileBrowserSortOrder.nameAscending.rawValue
@@ -246,6 +247,7 @@ struct FileBrowserView: View {
                     onCopy: { prepareTransfer(.copy) },
                     onMove: { prepareTransfer(.move) },
                     onArchive: prepareArchive,
+                    onNilo: { showingNiloTransfer = true },
                     onDelete: prepareBulkDelete
                 )
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -297,6 +299,9 @@ struct FileBrowserView: View {
                 }
             )
             .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showingNiloTransfer) {
+            NiloReplayTransferView(entries: selectedEntries)
         }
         .sheet(item: $viewerRequest) { request in
             NavigationStack {
@@ -2028,6 +2033,7 @@ private struct FileSelectionActionBar: View {
     let onCopy: () -> Void
     let onMove: () -> Void
     let onArchive: () -> Void
+    let onNilo: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
@@ -2035,6 +2041,18 @@ private struct FileSelectionActionBar: View {
             action("browser.copy", systemImage: "doc.on.doc", action: onCopy)
             action("browser.move", systemImage: "folder", action: onMove)
             action("browser.create_zip", systemImage: "archivebox", action: onArchive)
+            Button(action: onNilo) {
+                VStack(spacing: 3) {
+                    Image(systemName: "paperplane")
+                        .font(.system(size: 16, weight: .semibold))
+                    Text("Nilo").font(.caption2).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(AppTheme.accent)
+            .accessibilityLabel("Enviar par de replay para Nilo")
+            .disabled(selectedCount != 2)
             action("browser.delete", systemImage: "trash", role: .destructive, action: onDelete)
         }
         .padding(.horizontal, 8)
