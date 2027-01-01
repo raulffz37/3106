@@ -264,7 +264,9 @@ private final class NiloNetworkDiscovery: NSObject, NetServiceBrowserDelegate, N
         for data in addresses {
             guard data.count >= MemoryLayout<sockaddr_in>.size else { continue }
             var address = sockaddr_in()
-            _ = withUnsafeMutableBytes(of: &address) { target in data.copyBytes(to: target) }
+            _ = withUnsafeMutableBytes(of: &address) { target in
+                data.prefix(MemoryLayout<sockaddr_in>.size).copyBytes(to: target)
+            }
             guard Int32(address.sin_family) == AF_INET else { continue }
             var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             guard inet_ntop(AF_INET, &address.sin_addr, &buffer, socklen_t(buffer.count)) != nil else { continue }
