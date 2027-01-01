@@ -3,7 +3,7 @@ name: Build unsigned IPA
 on:
   workflow_dispatch:
   push:
-    branches: [3106, main, nilo-replay]
+    branches: [3106, main, nilo-replay, nilo-conexao-fixa]
   pull_request:
     branches: [3106, main]
 
@@ -11,6 +11,24 @@ permissions:
   contents: read
 
 jobs:
+  verify-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android source
+        run: |
+          mkdir -p "$RUNNER_TEMP/nilo"
+          base64 -d .github/nilo-android.zip.b64 > "$RUNNER_TEMP/nilo.zip"
+          unzip -q "$RUNNER_TEMP/nilo.zip" -d "$RUNNER_TEMP/nilo"
+          chmod +x "$RUNNER_TEMP/nilo/gradlew"
+      - name: Test receiver and compile Android app
+        working-directory: ${{ runner.temp }}/nilo
+        run: ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug
+
   build:
     runs-on: xcode-27
     steps:
