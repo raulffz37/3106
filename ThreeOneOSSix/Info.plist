@@ -58,7 +58,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>44</string>
+	<string>45</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
@@ -76,6 +76,10 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>3106 uses the local network to transfer files to and from this device over Wi-Fi.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_nilo-replay._tcp</string>
+	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>3106 needs access to photos for wallpaper customization.</string>
 	<key>UIApplicationSceneManifest</key>
